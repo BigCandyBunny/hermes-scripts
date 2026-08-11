@@ -26,20 +26,30 @@ tests here still describe the contract.
 
     hermes_cockpit_shim.py [--host H] [--port P]
 
-NOT YET IN USE — DO NOT point the cockpit here.
-==============================================
-The transport works: measured 2026-08-11, a real pass-1 prompt returned 200 in
-122s with Knowledge Hub content. The BEHAVIOUR does not. Hermes' agent ignored
-pass 1's explicit "do NOT do a live web search yet" and returned three web
-findings — arXiv 2605.00839, IPTC 2026 "NeoSpatial", an AIChE 2025 paper —
-labelled "Knowledge hub results (queried via aios-knowledge / dvlp RAG)". AIOS,
-asked directly for those three documents, answered NOT FOUND for all three.
+NOT YET WIRED UP — grounding fixed, latency still unresolved.
+============================================================
+First test, 2026-08-11: the transport worked (200 in 122s) but the answer was
+fabricated. Hermes ignored pass 1's "do NOT do a live web search yet" and
+returned three web findings — arXiv 2605.00839, IPTC 2026 "NeoSpatial", an
+AIChE 2025 paper — labelled as knowledge hub results. AIOS, asked for those
+three documents directly, answered NOT FOUND for all three. Pass 2 takes pass
+1 as authoritative KH context, so that provenance would have been laundered
+into the final answer while reading as a BETTER result than AIOS's honest
+"the hub has nothing on this topic".
 
-That is worse than useless for this chain: pass 2 takes pass 1's output as
-authoritative KH context, so fabricated provenance is laundered into the final
-answer, and the fabrication reads as a BETTER result than AIOS's honest "the
-hub has nothing on this topic". Fix the grounding before the cutover — most
-likely by denying the agent web tools on the pass-1 call.
+Re-tested the same day, after AIS-OS commit d7fae9a made pass 1 name
+`search_articles`/`get_article_summary` and forbid reporting recalled or
+web-sourced material as a KH finding. Fixed, and verified from the database
+side rather than by reading the prose: ix_articles_search_tsv +1 and
+articles_pkey +6, so the corpus really was queried; both cited articles (10001,
+9140) exist, and their source and word_count match what Hermes reported. It
+also said in the open that it was holding the backend's web results for the
+next step.
+
+What remains is cost, not truth: that run took 140.7s, against a 170s timeout
+here and the cockpit's 180s per call. AIOS answers the same prompt directly in
+41s, so Hermes adds ~100s, and the chain makes TWO calls. Decide whether that
+is acceptable before cutting over.
 
 Author: Leif Naess
 """
