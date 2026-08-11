@@ -138,3 +138,18 @@ def test_shape_reply_falls_back_to_stdout_when_stderr_is_empty():
 def test_shape_reply_truncates_a_huge_error():
     body, _ = shim.shape_reply(stdout="", stderr="x" * 5000, returncode=1)
     assert len(body["error"]) <= shim.MAX_ERROR + 40
+
+
+def test_build_argv_passes_the_toolset_allowlist():
+    """The allowlist exists to EXCLUDE delegation. With it available the agent
+    answers research prompts by dispatching a background subagent and replying
+    "I'll report back" — 375 chars and no URLs, which the cockpit renders as
+    the answer. Without it: 4708 chars and 5 URLs."""
+    argv = shim.build_argv("q", hermes_bin="/bin/hermes", skills="", toolsets="web,terminal")
+    assert argv[argv.index("-t") + 1] == "web,terminal"
+    assert "delegation" not in argv[argv.index("-t") + 1]
+
+
+def test_build_argv_omits_the_flag_when_no_toolsets_are_set():
+    argv = shim.build_argv("q", hermes_bin="/bin/hermes", skills="", toolsets="")
+    assert "-t" not in argv

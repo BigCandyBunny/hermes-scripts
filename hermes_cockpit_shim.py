@@ -46,10 +46,27 @@ articles_pkey +6, so the corpus really was queried; both cited articles (10001,
 also said in the open that it was holding the backend's web results for the
 next step.
 
-What remains is cost, not truth: that run took 140.7s, against a 170s timeout
-here and the cockpit's 180s per call. AIOS answers the same prompt directly in
-41s, so Hermes adds ~100s, and the chain makes TWO calls. Decide whether that
-is acceptable before cutting over.
+Cut over and rolled back the same day. Pass 1 was excellent — 8 of 8 cited
+article IDs real — but pass 2 returned 570 characters of "I'll report back once
+the subagents finish" and zero URLs, losing the verified-URL marks entirely.
+Two independent causes, both now fixed in config.yaml on .25:
+
+  web.use_gateway: true    routed web search at the Nous Tool Gateway, which is
+                           unauthenticated here. web_search printed
+                           "_exec: web_search" and the run ended, exit 0, no
+                           answer. Now false.
+  web.search_backend: ''   no search provider key is configured anywhere, so
+                           there was NO search tool at all. Now `ddgs` —
+                           keyless DuckDuckGo, the same source AIOS uses
+                           (aios/src/aios/agents/tools/web_search.py:50).
+
+With search working the agent STILL delegated and narrated, hence the TOOLSETS
+allowlist above. Excluding `delegation`: 4708 chars and 5 real URLs.
+
+Remaining obstacle is time, and it is now bigger, not smaller: a working pass 2
+takes ~244s, over both this timeout (170s) and the cockpit's per-call 180s.
+Cutting over means raising both and accepting a PromptBox that can take five
+minutes, against AIOS's 99s for the whole chain.
 
 Author: Leif Naess
 """
@@ -68,6 +85,14 @@ from pathlib import Path
 HERMES_HOME = Path(os.environ.get("HERMES_HOME", "/home/leif/projects/hermes"))
 HERMES_BIN = os.environ.get("HERMES_BIN", str(Path.home() / ".local/bin/hermes"))
 SKILLS = os.environ.get("COCKPIT_SHIM_SKILLS", "aios-knowledge")
+# An ALLOWLIST whose whole point is what it leaves out: `delegation`. Given the
+# chance, the agent answers a research prompt by dispatching a background
+# subagent and replying "I'll report back once it completes" — 375 characters,
+# no URLs, and the cockpit renders that as the answer. Measured 2026-08-11:
+# with delegation available 375 chars / 0 URLs; without it 4708 chars / 5 URLs.
+# `web` needs `web.search_backend: ddgs` and `web.use_gateway: false` in
+# config.yaml, or it stalls against the unauthenticated Nous Tool Gateway.
+TOOLSETS = os.environ.get("COCKPIT_SHIM_TOOLSETS", "web,terminal,skills,file")
 # Below the cockpit's own 180s (aios_chain.kh_then_web default) so that a stuck
 # run returns a diagnosable 504 here rather than a timeout there. 170, not 150:
 # a real pass-1 Knowledge Hub query measured 122s on 2026-08-11, so 150 left
@@ -109,12 +134,14 @@ def parse_request(body: bytes) -> str:
     return message.strip()
 
 
-def build_argv(prompt: str, hermes_bin: str, skills: str) -> list[str]:
+def build_argv(prompt: str, hermes_bin: str, skills: str, toolsets: str = "") -> list[str]:
     """The prompt travels as one argv element and never through a shell — it is
     user text and will contain quotes, newlines and backticks."""
     argv = [hermes_bin, "-z", prompt]
     if skills:
         argv += ["--skills", skills]
+    if toolsets:
+        argv += ["-t", toolsets]
     return argv
 
 
@@ -152,7 +179,7 @@ def api_key() -> str:
 
 
 def run_agent(prompt: str) -> tuple[dict, int]:
-    argv = build_argv(prompt, HERMES_BIN, SKILLS)
+    argv = build_argv(prompt, HERMES_BIN, SKILLS, TOOLSETS)
     env = dict(os.environ, HERMES_HOME=str(HERMES_HOME))
     try:
         p = subprocess.run(argv, capture_output=True, text=True,
