@@ -7,6 +7,10 @@ deduping, and the rule that decides between speaking and staying silent.
 
 from __future__ import annotations
 
+import json
+
+import pytest
+
 import hermes_news_digest as nd
 
 # --- parse_hits ------------------------------------------------------------
@@ -153,3 +157,49 @@ def test_render_returns_empty_for_empty_model_output():
 def test_render_passes_through_a_line_that_merely_contains_the_word_nothing():
     text = "- Nothing new from OpenAI, says report https://x/y"
     assert nd.render(text) == text
+
+
+# --- regression: the curation-failure path, 2026-08-14 ----------------------
+
+
+def test_curation_failure_still_records_what_the_reader_was_shown(
+    tmp_path, monkeypatch, capsys
+):
+    """The failure branch returned BEFORE save_seen().
+
+    Consequence, observed in production: while curation was broken the state
+    file was never rewritten, so every candidate stayed "unseen" and the same
+    stories were re-sent every evening -- at exactly the moment the digest is
+    least able to notice it is repeating itself. It also froze the estate
+    watchdog's only proof that this script still runs, which reads that file's
+    mtime; that check fired at 69h and is what surfaced the bug.
+
+    The reader HAS seen these items: they are printed in the fallback message.
+    """
+    state = tmp_path / "seen.json"
+    monkeypatch.setattr(nd, "STATE", state)
+    item = nd.Item(id="a1", title="Something happened", url="https://x/1", points=99, ts=0)
+    monkeypatch.setattr(nd, "fetch", lambda q, cutoff: [item] if q == nd.QUERIES[0] else [])
+    monkeypatch.setattr(nd, "curate", lambda _: (_ for _ in ()).throw(RuntimeError("capped")))
+
+    rc = nd.main()
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    assert "curation failed" in out          # it must speak
+    assert "capped" in out                   # naming the real cause
+    assert "https://x/1" in out              # having shown the item
+    assert "a1" in json.loads(state.read_text())  # ...so it must be recorded
+
+
+def test_unknown_provider_fails_where_main_can_speak(monkeypatch):
+    """A bad NEWS_DIGEST_PROVIDER must raise INSIDE curate(), not at import.
+
+    MODEL used DEFAULT_MODELS[PROVIDER] briefly during the 2026-08-14 fix, which
+    raises KeyError at import -- before main() exists to catch it. Empty stdout
+    plus a traceback on stderr is read by --no-agent as "say nothing", so a typo
+    would have silenced the digest instead of reporting it.
+    """
+    monkeypatch.setattr(nd, "PROVIDER", "bogus")
+    with pytest.raises(RuntimeError, match="not one of"):
+        nd.curate([nd.Item(id="1", title="t", url="https://u", points=1, ts=0)])

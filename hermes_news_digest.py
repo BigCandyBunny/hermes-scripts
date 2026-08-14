@@ -53,7 +53,21 @@ MIN_POINTS = int(os.environ.get("NEWS_DIGEST_MIN_POINTS", "20"))
 CANDIDATES = 25          # what the model sees; ~1.5k tokens
 SEEN_DAYS = 21           # long enough that a story cannot resurface as "new"
 MAX_BULLETS = 5
-MODEL = os.environ.get("NEWS_DIGEST_MODEL", "claude-sonnet-5")
+# Curation moved off Anthropic on 2026-08-14. The ANTHROPIC_API_KEY hit its
+# configured spend cap -- "You have reached your specified API usage limits. You
+# will regain access on 2026-09-01" -- and every run since 2026-08-12 fell back
+# to raw headlines. OpenRouter is where the rest of the estate already routes
+# (aios SUMMARIZE/CONTEXT_SCAN, and Hermes' own fallback chain), so this follows
+# it rather than inventing a third answer. Set NEWS_DIGEST_PROVIDER=anthropic to
+# go back once the cap resets; MODEL follows the provider unless overridden.
+PROVIDER = os.environ.get("NEWS_DIGEST_PROVIDER", "openrouter")
+DEFAULT_MODELS = {"anthropic": "claude-sonnet-5", "openrouter": "z-ai/glm-5.2"}
+# .get, not [PROVIDER]: a KeyError here fires at IMPORT, before main() exists to
+# catch it, and a traceback on stderr with empty stdout is read by --no-agent as
+# "say nothing". A typo in the provider name would silence the digest instead of
+# reporting it. curate() raises for an unknown provider, where main() turns it
+# into a spoken failure.
+MODEL = os.environ.get("NEWS_DIGEST_MODEL") or DEFAULT_MODELS.get(PROVIDER, "")
 TIMEOUT = 20
 
 
@@ -148,16 +162,16 @@ def fetch(query: str, cutoff: int) -> list[Item]:
         return parse_hits(json.load(r))
 
 
-def api_key() -> str:
+def api_key(name: str = "ANTHROPIC_API_KEY") -> str:
     """Read HERMES_HOME/.env line-wise. Do NOT shell-source it: one line has a
     space before '=' and `.` dies on it."""
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return os.environ["ANTHROPIC_API_KEY"]
+    if os.environ.get(name):
+        return os.environ[name]
     for line in (HERMES_HOME / ".env").read_text().splitlines():
         k, _, v = line.partition("=")
-        if k.strip() == "ANTHROPIC_API_KEY":
+        if k.strip() == name:
             return v.strip().strip("'\"")
-    raise RuntimeError(f"ANTHROPIC_API_KEY not found in {HERMES_HOME}/.env")
+    raise RuntimeError(f"{name} not found in {HERMES_HOME}/.env")
 
 
 PROMPT = """You are curating a short evening news digest on AI and technology.
@@ -177,17 +191,38 @@ Candidates:
 
 
 def curate(items: list[Item]) -> str:
-    import anthropic
-
+    """One model call. Raises on any failure -- main() turns that into raw
+    headlines naming the error, so a broken curator never falls silent."""
     listing = "\n".join(f"- {i.title} ({i.points} pts) {i.url}" for i in items)
-    client = anthropic.Anthropic(api_key=api_key())
-    msg = client.messages.create(
-        model=MODEL,
-        max_tokens=800,
-        messages=[{"role": "user",
-                   "content": PROMPT.format(n=MAX_BULLETS, candidates=listing)}],
-    )
-    return "".join(b.text for b in msg.content if b.type == "text")
+    prompt = PROMPT.format(n=MAX_BULLETS, candidates=listing)
+
+    if PROVIDER == "anthropic":
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=api_key("ANTHROPIC_API_KEY"))
+        msg = client.messages.create(
+            model=MODEL,
+            max_tokens=800,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return "".join(b.text for b in msg.content if b.type == "text")
+
+    if PROVIDER == "openrouter":
+        import openai
+
+        client = openai.OpenAI(
+            api_key=api_key("OPENROUTER_API_KEY"),
+            base_url="https://openrouter.ai/api/v1",
+        )
+        msg = client.chat.completions.create(
+            model=MODEL,
+            max_tokens=800,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return msg.choices[0].message.content or ""
+
+    raise RuntimeError(f"NEWS_DIGEST_PROVIDER={PROVIDER!r} is not one of "
+                       f"{sorted(DEFAULT_MODELS)}")
 
 
 # --- main ------------------------------------------------------------------
@@ -225,6 +260,16 @@ def main() -> int:
         print(f"({type(exc).__name__}: {exc})\n")
         for i in top:
             print(f"- {i.title} {i.url}")
+        # Save on this path too. The reader HAS seen these -- they are in the
+        # message above -- so not recording them repeats the same stories every
+        # evening for as long as curation stays broken, which is exactly when the
+        # digest is least able to tell you it is repeating itself.
+        #
+        # It also disabled the estate watchdog's only proof that this script
+        # still runs: that check reads this state file's mtime, and this branch
+        # left it frozen. Observed 2026-08-14 -- stale 69h while the scheduler
+        # reported last_status: ok for every run in between.
+        save_seen(seen | {i.id: now for i in fresh})
         return 0
 
     # Mark every candidate the model saw, not just the ones it picked: an item
