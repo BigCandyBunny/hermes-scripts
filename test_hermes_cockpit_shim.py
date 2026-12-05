@@ -153,3 +153,27 @@ def test_build_argv_passes_the_toolset_allowlist():
 def test_build_argv_omits_the_flag_when_no_toolsets_are_set():
     argv = shim.build_argv("q", hermes_bin="/bin/hermes", skills="", toolsets="")
     assert "-t" not in argv
+
+
+# --- bind_host ---------------------------------------------------------------
+
+
+def test_bind_host_reads_cockpit_shim_host():
+    assert shim.bind_host({"COCKPIT_SHIM_HOST": "192.0.2.25"}) == "192.0.2.25"
+
+
+def test_bind_host_refuses_to_guess_when_unset():
+    """No address in code: the LAN prefix stays out of the public repo, and a
+    fallback (0.0.0.0, 127.0.0.1) would either widen exposure or leave the
+    cockpit talking to nothing while the unit reports active."""
+    import pytest
+
+    with pytest.raises(ValueError, match="COCKPIT_SHIM_HOST"):
+        shim.bind_host({})
+
+
+def test_bind_host_treats_blank_as_unset():
+    import pytest
+
+    with pytest.raises(ValueError, match="COCKPIT_SHIM_HOST"):
+        shim.bind_host({"COCKPIT_SHIM_HOST": "  "})

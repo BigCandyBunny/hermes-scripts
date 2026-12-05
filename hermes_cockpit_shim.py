@@ -241,12 +241,31 @@ class Handler(BaseHTTPRequestHandler):
         logger.info("%s - %s", self.address_string(), format % args)
 
 
+def bind_host(environ) -> str:
+    """The address to listen on: COCKPIT_SHIM_HOST, which the systemd unit sets.
+
+    There is deliberately no default. The address is a fact about the host, not
+    the code, and a guessed one either widens exposure (0.0.0.0) or leaves the
+    cockpit talking to nothing while the unit reports active (127.0.0.1).
+    """
+    host = (environ.get("COCKPIT_SHIM_HOST") or "").strip()
+    if not host:
+        raise ValueError("COCKPIT_SHIM_HOST is not set: set it in the systemd unit, or pass --host")
+    return host
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Synchronous HTTP front door to the Hermes agent")
-    ap.add_argument("--host", default=os.environ.get("COCKPIT_SHIM_HOST", "192.0.2.25"))
+    ap.add_argument("--host", default=None, help="default: $COCKPIT_SHIM_HOST (required if --host is absent)")
     ap.add_argument("--port", type=int,
                     default=int(os.environ.get("COCKPIT_SHIM_PORT", "8790")))
     args = ap.parse_args()
+    if args.host is None:
+        try:
+            args.host = bind_host(os.environ)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")

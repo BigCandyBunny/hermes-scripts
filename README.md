@@ -1,6 +1,6 @@
 # hermes-scripts
 
-The scripts behind the Hermes cron jobs on **vm-225 (192.0.2.25)**. This directory *is*
+The scripts behind the Hermes cron jobs on **vm-225**. This directory *is*
 `$HERMES_HOME/scripts/`, where `HERMES_HOME=/home/leif/projects/hermes` — the jobs load them from
 here by filename, so the working tree is live. An edit takes effect on the next run; there is no
 deploy step and no staging copy.
@@ -41,12 +41,17 @@ Every script here therefore treats empty output as a deliberate decision, never 
 | `hermes-yolo-digest.sh` | YOLO daily report, 11:00 UTC, every day | `--no-agent`, never silent |
 | `hermes-insights-digest.sh` | Insights digest, 1st & 15th 08:00 | `--no-agent` |
 | `pull-aios-context.sh` | — | helper |
+| `hermes_cockpit_shim.py` | AIS-OS PromptBox endpoint, always on | systemd user unit `hermes-cockpit-shim` |
 
 `hermes_news_digest.py` replaced an agent-loop job that cost ~27 API calls per run: with
 `approvals.cron_mode: deny` and an empty `command_allowlist`, every `curl … | python` it tried was
 auto-denied — no human is present in a cron session to approve one — and it burned a full round trip
 per refusal before routing around it with scratch files. Fetching never needed a model; only
 curation does, and that is one call.
+
+The shim listens on `COCKPIT_SHIM_HOST` (or `--host`), which the unit sets as an `Environment=` line.
+There is no default: with neither set it exits 1 and says so. The address is a fact about vm-225,
+not about the code.
 
 ## Silence discipline
 
