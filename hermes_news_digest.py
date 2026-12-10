@@ -69,6 +69,11 @@ DEFAULT_MODELS = {"anthropic": "claude-sonnet-5", "openrouter": "z-ai/glm-5.2"}
 # into a spoken failure.
 MODEL = os.environ.get("NEWS_DIGEST_MODEL") or DEFAULT_MODELS.get(PROVIDER, "")
 TIMEOUT = 20
+# Reasoning models spend part of the output budget before writing any text:
+# glm-5.2 used 590 of 800 on 2026-12-10, and on some evenings all of it. 4000
+# leaves room for both; a run still costs well under a cent.
+MAX_TOKENS = 4000
+TRUNCATED = {"length", "max_tokens"}
 
 
 class Item(NamedTuple):
@@ -119,6 +124,23 @@ def prune_seen(seen: dict[str, int], now: int, days: int) -> dict[str, int]:
 
 def select(items: list[Item], limit: int) -> list[Item]:
     return sorted(items, key=lambda i: (-i.points, -i.ts))[:limit]
+
+
+def completion_text(text: str | None, finish_reason: str | None) -> str:
+    """Model reply -> its text, or raise if the reply cannot be trusted.
+
+    A reply cut off at the token limit ("length" on OpenRouter, "max_tokens" on
+    Anthropic) or an empty one is a failed curation, never a quiet news day.
+    Raising sends main() down the raw-headlines path, which speaks. Only an
+    explicit NOTHING may become silence, and that is render()'s decision.
+
+    Author: Leif Naess
+    """
+    if finish_reason in TRUNCATED:
+        raise RuntimeError(f"curator reply cut off (finish_reason={finish_reason})")
+    if not (text or "").strip():
+        raise RuntimeError(f"curator reply was empty (finish_reason={finish_reason})")
+    return text or ""
 
 
 def render(text: str) -> str:
@@ -202,10 +224,11 @@ def curate(items: list[Item]) -> str:
         client = anthropic.Anthropic(api_key=api_key("ANTHROPIC_API_KEY"))
         msg = client.messages.create(
             model=MODEL,
-            max_tokens=800,
+            max_tokens=MAX_TOKENS,
             messages=[{"role": "user", "content": prompt}],
         )
-        return "".join(b.text for b in msg.content if b.type == "text")
+        text = "".join(b.text for b in msg.content if b.type == "text")
+        return completion_text(text, msg.stop_reason)
 
     if PROVIDER == "openrouter":
         import openai
@@ -216,10 +239,11 @@ def curate(items: list[Item]) -> str:
         )
         msg = client.chat.completions.create(
             model=MODEL,
-            max_tokens=800,
+            max_tokens=MAX_TOKENS,
             messages=[{"role": "user", "content": prompt}],
         )
-        return msg.choices[0].message.content or ""
+        choice = msg.choices[0]
+        return completion_text(choice.message.content, choice.finish_reason)
 
     raise RuntimeError(f"NEWS_DIGEST_PROVIDER={PROVIDER!r} is not one of "
                        f"{sorted(DEFAULT_MODELS)}")

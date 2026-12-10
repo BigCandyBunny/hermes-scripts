@@ -203,3 +203,53 @@ def test_unknown_provider_fails_where_main_can_speak(monkeypatch):
     monkeypatch.setattr(nd, "PROVIDER", "bogus")
     with pytest.raises(RuntimeError, match="not one of"):
         nd.curate([nd.Item(id="1", title="t", url="https://u", points=1, ts=0)])
+
+
+# --- completion_text: a truncated or empty reply must speak, not fall silent --
+#
+# 2026-12-10 on vm-225: z-ai/glm-5.2 spent 590 of max_tokens=800 on reasoning and
+# returned finish_reason="length". On evenings when reasoning took the whole
+# budget the content was empty, render("") read that as "nothing worth sending",
+# and every candidate was marked seen: 9 of 12 evenings silent, 238 stories lost.
+
+
+def test_completion_text_refuses_a_reply_cut_off_at_the_token_limit():
+    with pytest.raises(RuntimeError, match="length"):
+        nd.completion_text("- half a bullet https://x/1\n- trunc", "length")
+
+
+def test_completion_text_refuses_anthropics_name_for_the_same_cut_off():
+    with pytest.raises(RuntimeError, match="max_tokens"):
+        nd.completion_text("- one https://x/1", "max_tokens")
+
+
+def test_completion_text_refuses_an_empty_reply_even_when_it_finished():
+    with pytest.raises(RuntimeError, match="empty"):
+        nd.completion_text("", "stop")
+    with pytest.raises(RuntimeError, match="empty"):
+        nd.completion_text(None, "stop")
+
+
+def test_completion_text_passes_a_finished_reply_through():
+    assert nd.completion_text("- one https://x/1", "stop") == "- one https://x/1"
+    assert nd.completion_text("NOTHING", "end_turn") == "NOTHING"
+
+
+def test_curate_raises_when_openrouter_cuts_the_reply_off(monkeypatch):
+    """The wiring, not just the helper: the 2026-12-10 reply shape must raise."""
+    import sys
+    import types
+
+    reply = types.SimpleNamespace(
+        choices=[types.SimpleNamespace(
+            message=types.SimpleNamespace(content=""), finish_reason="length")]
+    )
+    fake = types.ModuleType("openai")
+    fake.OpenAI = lambda **_: types.SimpleNamespace(  # type: ignore[attr-defined]
+        chat=types.SimpleNamespace(
+            completions=types.SimpleNamespace(create=lambda **_: reply)))
+    monkeypatch.setitem(sys.modules, "openai", fake)
+    monkeypatch.setattr(nd, "PROVIDER", "openrouter")
+    monkeypatch.setattr(nd, "api_key", lambda name="": "k")
+    with pytest.raises(RuntimeError, match="cut off"):
+        nd.curate([nd.Item(id="1", title="t", url="https://u", points=1, ts=0)])
