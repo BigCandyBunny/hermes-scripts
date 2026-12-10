@@ -57,7 +57,9 @@ not about the code.
 
 Empty stdout is the *only* way to say nothing, so it must mean exactly one thing: a successful run
 with nothing to report. Every failure speaks. A digest whose sources are all unreachable prints an
-outage notice; one whose curation call fails prints the raw headlines and the exception. A dead
+outage notice; one whose curation call fails prints the raw headlines and the exception. A reply cut off at the token
+limit, or an empty one, counts as a failed call: reasoning models can spend the whole budget
+before writing, and that once silenced 9 evenings in 12. A dead
 producer and a quiet day must never look the same on the phone — the estate watchdog is delivered
 down this same path, so a silent failure here takes the alarm with it.
 
