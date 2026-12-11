@@ -39,7 +39,7 @@ Every script here therefore treats empty output as a deliberate decision, never 
 | `hermes_lesson_history.py` | Daily learning drip, 08:30 | agent-mode pre-run context |
 | `hermes-watchdog-digest.sh` | Estate watchdog, 07:00 | `--no-agent` |
 | `hermes-yolo-digest.sh` | YOLO daily report, 11:00 UTC, every day | `--no-agent`, never silent |
-| `hermes-insights-digest.sh` | Insights digest, 1st & 15th 08:00 | `--no-agent` |
+| `hermes-insights-digest.sh` | Insights digest, 1st & 15th 08:30 UTC (after bb's 09:07 push) | `--no-agent` |
 | `pull-aios-context.sh` | — | helper |
 | `hermes_cockpit_shim.py` | AIS-OS PromptBox endpoint, always on | systemd user unit `hermes-cockpit-shim` |
 
