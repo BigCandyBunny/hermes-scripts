@@ -42,6 +42,7 @@ Every script here therefore treats empty output as a deliberate decision, never 
 | `hermes-insights-digest.sh` | Insights digest, 1st & 15th 08:30 UTC (after bb's 09:07 push) | `--no-agent` |
 | `pull-aios-context.sh` | — | helper |
 | `hermes_cockpit_shim.py` | AIS-OS PromptBox endpoint, always on | systemd user unit `hermes-cockpit-shim` |
+| `yolo_receive.py` | — | forced command: takes yolo's report, ledger copy and alert |
 
 `hermes_news_digest.py` replaced an agent-loop job that cost ~27 API calls per run: with
 `approvals.cron_mode: deny` and an empty `command_allowlist`, every `curl … | python` it tried was
@@ -52,6 +53,12 @@ curation does, and that is one call.
 The shim listens on `COCKPIT_SHIM_HOST` (or `--host`), which the unit sets as an `Environment=` line.
 There is no default: with neither set it exits 1 and says so. The address is a fact about vm-225,
 not about the code.
+
+`yolo_receive.py` is written to be a key's forced command (`restrict,command=`). It takes
+`report <bytes>`, `backup <YYYY-MM-DD> <bytes>` (today only, the newest 30 kept) and `alert` (the
+YOLO job on its next tick), and refuses anything else with exit 1. The file must stay executable.
+The callers are yolo's `daily_report.py` and `backup.py`: change the two repos together, this one
+first.
 
 ## Silence discipline
 
