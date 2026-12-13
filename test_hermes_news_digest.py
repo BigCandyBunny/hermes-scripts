@@ -205,6 +205,10 @@ def test_unknown_provider_fails_where_main_can_speak(monkeypatch):
         nd.curate([nd.Item(id="1", title="t", url="https://u", points=1, ts=0)])
 
 
+def test_the_default_openrouter_model_is_haiku():
+    assert nd.DEFAULT_MODELS["openrouter"] == "anthropic/claude-haiku-5.5"
+
+
 # --- completion_text: a truncated or empty reply must speak, not fall silent --
 #
 # 2026-12-10 on vm-225: z-ai/glm-5.2 spent 590 of max_tokens=800 on reasoning and

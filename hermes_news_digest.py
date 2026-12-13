@@ -61,7 +61,7 @@ MAX_BULLETS = 5
 # it rather than inventing a third answer. Set NEWS_DIGEST_PROVIDER=anthropic to
 # go back once the cap resets; MODEL follows the provider unless overridden.
 PROVIDER = os.environ.get("NEWS_DIGEST_PROVIDER", "openrouter")
-DEFAULT_MODELS = {"anthropic": "claude-sonnet-5", "openrouter": "z-ai/glm-5.2"}
+DEFAULT_MODELS = {"anthropic": "claude-sonnet-5", "openrouter": "anthropic/claude-haiku-5.5"}
 # .get, not [PROVIDER]: a KeyError here fires at IMPORT, before main() exists to
 # catch it, and a traceback on stderr with empty stdout is read by --no-agent as
 # "say nothing". A typo in the provider name would silence the digest instead of
